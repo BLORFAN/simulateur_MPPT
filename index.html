@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+
+<meta charset="UTF-8">
+<title>Simulateur Tracker Solaire STI2D</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+body{
+margin:0;
+overflow:hidden;
+background:white;
+font-family:Arial;
+}
+
+#panel{
+position:absolute;
+top:10px;
+left:10px;
+background:white;
+padding:10px;
+border-radius:8px;
+box-shadow:0 0 5px rgba(0,0,0,0.3);
+}
+
+#arduino{
+position:absolute;
+top:10px;
+right:10px;
+background:#eef3ff;
+padding:10px;
+border-radius:8px;
+width:220px;
+font-size:14px;
+}
+
+#chart{
+position:absolute;
+bottom:10px;
+left:10px;
+background:white;
+padding:10px;
+border-radius:8px;
+width:320px;
+}
+
+.signature{
+position:absolute;
+bottom:5px;
+right:10px;
+font-size:9px;
+color:#c2a500;
+}
+
+button{
+margin:3px;
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+<div id="panel">
+
+<button onclick="stepMode()">Step</button>
+<button onclick="autoMode()">Auto</button>
+
+</div>
+
+
+<div id="arduino">
+
+<b>Arduino Monitor</b><br><br>
+
+Tension : <span id="volt">0</span> V<br>
+Courant : <span id="curr">0</span> A<br>
+Puissance : <span id="power">0</span> W<br>
+
+</div>
+
+
+<div id="chart">
+
+<canvas id="powerChart"></canvas>
+
+</div>
+
+
+<div class="signature">
+Dr.A.BLORFAN 2026
+</div>
+
+
+<script>
+
+/* =========================
+GRAPH POWER
+========================= */
+
+let ctx=document.getElementById("powerChart")
+
+let chart=new Chart(ctx,{
+type:'line',
+
+data:{
+labels:[],
+datasets:[{
+
+label:'Puissance solaire (W)',
+data:[],
+borderColor:'orange',
+borderWidth:3,
+fill:false,
+tension:0.3
+
+}]
+},
+
+options:{
+
+responsive:true,
+
+plugins:{
+title:{
+display:true,
+text:'Production de puissance solaire'
+},
+
+legend:{
+display:true,
+position:'top'
+}
+},
+
+scales:{
+x:{
+title:{
+display:true,
+text:'Temps (s)'
+}
+},
+
+y:{
+title:{
+display:true,
+text:'Puissance solaire (W)'
+},
+beginAtZero:true
+}
+
+}
+
+}
+
+})
+
+
+/* =========================
+SCENE 3D
+========================= */
+
+let scene=new THREE.Scene()
+
+let camera=new THREE.PerspectiveCamera(
+75,
+window.innerWidth/window.innerHeight,
+0.1,
+1000
+)
+
+camera.position.set(5,4,5)
+camera.lookAt(0,1,0)
+
+let renderer=new THREE.WebGLRenderer({antialias:true})
+
+renderer.setSize(window.innerWidth,window.innerHeight)
+
+renderer.setClearColor(0xffffff)
+
+document.body.appendChild(renderer.domElement)
+
+
+/* =========================
+LIGHT
+========================= */
+
+let light=new THREE.DirectionalLight(0xffffff,1)
+scene.add(light)
+
+let ambient=new THREE.AmbientLight(0xffffff,0.6)
+scene.add(ambient)
+
+
+/* =========================
+SUN
+========================= */
+
+let sun=new THREE.Mesh(
+new THREE.SphereGeometry(0.6,32,32),
+new THREE.MeshBasicMaterial({color:0xffff00})
+)
+
+scene.add(sun)
+
+
+/* =========================
+TRACKER
+========================= */
+
+let base=new THREE.Mesh(
+new THREE.CylinderGeometry(0.8,0.8,0.3,32),
+new THREE.MeshStandardMaterial({color:0x666666})
+)
+
+scene.add(base)
+
+let servoAz=new THREE.Mesh(
+new THREE.BoxGeometry(0.8,0.3,0.8),
+new THREE.MeshStandardMaterial({color:0xff8800})
+)
+
+servoAz.position.y=0.4
+base.add(servoAz)
+
+let tracker=new THREE.Object3D()
+tracker.position.y=0.4
+servoAz.add(tracker)
+
+let servoEl=new THREE.Mesh(
+new THREE.BoxGeometry(0.6,0.3,0.6),
+new THREE.MeshStandardMaterial({color:0xff8800})
+)
+
+servoEl.position.y=0.4
+tracker.add(servoEl)
+
+let panel=new THREE.Mesh(
+new THREE.BoxGeometry(3,0.08,2),
+new THREE.MeshStandardMaterial({color:0x0033cc})
+)
+
+panel.position.y=0.3
+servoEl.add(panel)
+
+
+/* =========================
+PV CELLS
+========================= */
+
+let cellMaterial=new THREE.MeshStandardMaterial({color:0x111111})
+
+for(let x=-1.2;x<=1.2;x+=0.4){
+
+for(let z=-0.8;z<=0.8;z+=0.4){
+
+let cell=new THREE.Mesh(
+new THREE.BoxGeometry(0.35,0.02,0.35),
+cellMaterial
+)
+
+cell.position.set(x,0.05,z)
+
+panel.add(cell)
+
+}
+
+}
+
+
+/* =========================
+LDR SENSORS
+========================= */
+
+let ldrs=[]
+
+function addLDR(x,z){
+
+let ldr=new THREE.Mesh(
+new THREE.SphereGeometry(0.1,16,16),
+new THREE.MeshStandardMaterial({color:0xff0000})
+)
+
+ldr.position.set(x,0.08,z)
+panel.add(ldr)
+
+ldrs.push(ldr)
+
+}
+
+addLDR(-1.5,1)
+addLDR(1.5,1)
+addLDR(-1.5,-1)
+addLDR(1.5,-1)
+
+
+/* =========================
+ENERGY FLOW
+========================= */
+
+let energyLine=new THREE.Line(
+new THREE.BufferGeometry().setFromPoints([
+new THREE.Vector3(0,2,0),
+new THREE.Vector3(0,0,0)
+]),
+new THREE.LineBasicMaterial({color:0x00cc00})
+)
+
+scene.add(energyLine)
+
+
+/* =========================
+MODES
+========================= */
+
+let auto=true
+
+function stepMode(){auto=false;animateStep()}
+function autoMode(){auto=true}
+
+
+/* =========================
+ANIMATION
+========================= */
+
+let angle=0
+let time=0
+
+function animate(){
+
+requestAnimationFrame(animate)
+
+if(auto) animateStep()
+
+renderer.render(scene,camera)
+
+}
+
+function animateStep(){
+
+angle+=0.2
+time+=1
+
+let rad=angle*Math.PI/180
+
+sun.position.x=Math.cos(rad)*6
+sun.position.y=Math.sin(rad)*4+2
+
+light.position.copy(sun.position)
+
+tracker.rotation.y=rad
+panel.rotation.x=-Math.sin(rad)*0.3
+
+
+/* solar model */
+
+let irradiance=Math.max(0,Math.sin(rad))
+
+let voltage=18*irradiance
+let current=5*irradiance
+let power=voltage*current
+
+
+document.getElementById("volt").innerText=voltage.toFixed(2)
+document.getElementById("curr").innerText=current.toFixed(2)
+document.getElementById("power").innerText=power.toFixed(2)
+
+
+/* graph update */
+
+if(time%10==0){
+
+chart.data.labels.push(time)
+chart.data.datasets[0].data.push(power)
+
+chart.update()
+
+}
+
+
+/* active sensors */
+
+ldrs.forEach(ldr=>{
+
+let d=ldr.getWorldPosition(new THREE.Vector3()).distanceTo(sun.position)
+
+if(d<5){
+
+ldr.material.color.set(0x00ff00)
+
+}else{
+
+ldr.material.color.set(0xff0000)
+
+}
+
+})
+
+}
+
+animate()
+
+</script>
+
+</body>
+
+</html>
